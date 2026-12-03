@@ -11204,7 +11204,7 @@ try{
   function num(v,d=0){const n=Number(v);return Number.isFinite(n)?n:d;}
   function lower(v){return String(v||'').toLowerCase();}
   function dbRole(){return String(DB?.currentUser?.role||DB?.currentRole||'').toLowerCase();}
-  function canManageBilling(){return ['admin','doctor','recepcion','reception','assistant','asistente'].includes(dbRole());}
+  function canManageBilling(){return ['admin','doctor','finanzas','recepcion','reception','assistant','asistente'].includes(dbRole());}
   function currentCreatorId(){
     const authId=currentAuthUserId();
     if(authId) return authId;
@@ -13808,7 +13808,8 @@ try{
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const isAdmin=()=>String(DB?.currentRole||'').toLowerCase()==='admin';
   const isDoctor=()=>['doctor','doctora','nutricionista'].includes(String(DB?.currentRole||'').toLowerCase());
-  window.NMRoleV96={isAdmin,isDoctor};
+  const isFin=()=>String(DB?.currentRole||'').toLowerCase()==='finanzas';
+  window.NMRoleV96={isAdmin,isDoctor,isFin};
 
   const doctorNavIds=['patients','historias','evaluations','consents','diets','agenda','analisis'];
   window.DOCTOR_NAV_V96=ADMIN_NAV.filter(x=>doctorNavIds.includes(x.id)).map((x,i)=>({...x,section:i===0?'Atención clínica':null}));
@@ -13819,18 +13820,20 @@ try{
     const initKey=`${DB.currentRole||''}:${DB.currentUser?.id||DB.currentUser?.email||''}`;
     if(!NMRuntime.shouldInit(initKey)){console.info('[NutriMachata] initApp duplicado ignorado:',initKey);return;}
     NMRuntime.bindDelegates();
-    const nav=isAdmin()?ADMIN_NAV:(isDoctor()?DOCTOR_NAV_V96:PATIENT_NAV);
+    // v138: rol Finanzas con su propio menú y panel (js/75)
+    const nav=isAdmin()?ADMIN_NAV:(isDoctor()?DOCTOR_NAV_V96:(isFin()&&window.NM138_FIN_NAV?window.NM138_FIN_NAV:PATIENT_NAV));
     const sidebar=document.getElementById('sidebar-nav'); let html='',lastSection=null;
     nav.forEach(item=>{if(item.section&&item.section!==lastSection){html+=`<div class="nav-section-label">${item.section}</div>`;lastSection=item.section;}html+=`<button class="nav-item" id="nav-${item.id}" onclick="navigate('${item.id}')"><span class="nav-icon">${item.icon}</span>${item.label}${item.badge?`<span class="nav-badge">${item.badge}</span>`:''}</button>`;});
     sidebar.innerHTML=html;
     document.getElementById('user-avatar-sidebar').textContent=DB.currentUser.initials;
     document.getElementById('user-name-sidebar').textContent=DB.currentUser.name;
-    document.getElementById('user-role-sidebar').textContent=isAdmin()?'Administrador principal':(isDoctor()?'Doctor/a':'Paciente');
-    navigate(isAdmin()?'dashboard':(isDoctor()?'patients':'portal'));
+    document.getElementById('user-role-sidebar').textContent=isAdmin()?'Administrador principal':(isDoctor()?'Doctor/a':(isFin()?'Finanzas':'Paciente'));
+    navigate(isAdmin()?'dashboard':(isDoctor()?'patients':(isFin()?'fin-dashboard':'portal')));
   };
 
   const oldNavigate=window.navigate;
   window.navigate=function(page){
+    if(isFin()){ if(typeof window.NM138Navigate==='function') return window.NM138Navigate(page,oldNavigate); page='billing'; return oldNavigate(page); }
     if(isDoctor() && !doctorNavIds.includes(page)){notify('Este módulo es exclusivo de la administración.','warning');page='patients';}
     if(!isAdmin()&&!isDoctor() && !['portal','my-diet','my-history','my-appointments','my-measures'].includes(page)){page='portal';}
     if(page==='team'){renderMedicalTeamV96();return;}
@@ -16287,4 +16290,188 @@ window.NM137RetryInitialEvals=retryAll;
 window.NMV137Proteccion=true;
 })();
 }catch(nmModuleError){console.error('[NutriMachata] El módulo 74-nm-v137-proteccion-evaluaciones.js no pudo iniciar:',nmModuleError);}
+
+
+/* ===== 75-nm-v138-rol-finanzas.js ===== */
+try{
+/* NutriMachata v138 · Rol FINANZAS (German González)
+   - Menú y panel propios: Panel financiero, Facturación y cobros, Cuentas por cobrar, Gastos, Cierres de caja,
+     Reportes y exportaciones. No ve pacientes clínicos, evaluaciones, dietas, historias, agenda, consentimientos,
+     equipo ni configuración.
+   - La protección real está en Supabase (sql/13_rol_finanzas_v138.sql). Aquí además:
+     · no se piden tablas clínicas (no hay errores ni datos a medias),
+     · los pacientes llegan solo con nombre, cédula, teléfono, correo y localidad (nm_pacientes_finanzas_v138),
+     · no puede borrar facturas, pagos, gastos, cierres, cotizaciones ni productos (botones ocultos y bloqueados),
+     · no ve Plantillas ni Numeración (configuración) dentro de Facturación,
+     · las alertas solo muestran temas financieros. */
+(function(){
+'use strict';
+const isFin=()=>String(window.DB?.currentRole||'').toLowerCase()==='finanzas';
+window.NM138IsFin=isFin;
+const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=v=>typeof moneyRD==='function'?moneyRD(v):'RD$ '+Number(v||0).toLocaleString('es-DO',{minimumFractionDigits:2,maximumFractionDigits:2});
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const today=()=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santo_Domingo'}).format(new Date())}catch(_){return ymd(new Date())}};
+const fdate=s=>{if(!s)return '—';const [y,m,d]=String(s).slice(0,10).split('-');return `${d}/${m}/${y}`};
+const voided=x=>/anulad|archivad/i.test(String(x?.status||''));
+const svg=p=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+
+/* ---------- Menú ---------- */
+const NAV=[
+  {id:'fin-dashboard',label:'Panel financiero',section:'Finanzas',icon:svg('<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>')},
+  {id:'billing',label:'Facturación y cobros',icon:svg('<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h6"/>')},
+  {id:'fin-cxc',label:'Cuentas por cobrar',icon:svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>')},
+  {id:'fin-gastos',label:'Gastos y egresos',icon:svg('<path d="M12 3v18"/><path d="M17 8c0-2-2.2-3-5-3s-5 1-5 3 2 3 5 3.5 5 1.5 5 3.5-2.2 3-5 3-5-1-5-3"/>')},
+  {id:'fin-caja',label:'Cierres de caja',icon:svg('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3"/><path d="M3 12h18"/>')},
+  {id:'fin-reportes',label:'Reportes y exportaciones',icon:svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),section:'Análisis'}
+];
+window.NM138_FIN_NAV=NAV;
+const TAB_OF={'fin-cxc':'receivables','fin-gastos':'expenses','fin-caja':'cashclose','fin-reportes':'financial'};
+const BLOCKED_TABS=new Set(['templates','numbering']);
+try{PAGES['fin-dashboard']={title:'Panel financiero',subtitle:'Ingresos, cobros, gastos y resultado del período',action:'+ Nueva Factura',actionPage:'new-invoice'}}catch(_){}
+
+function header(page){
+  try{currentPage=page}catch(_){}
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.id==='nav-'+page));
+  const info=(typeof PAGES!=='undefined'&&PAGES[page])||{};
+  const t=document.getElementById('page-title'),s=document.getElementById('page-subtitle'),a=document.getElementById('topbar-action');
+  if(t)t.textContent=info.title||'Panel financiero';if(s)s.textContent=info.subtitle||'';
+  if(a){a.textContent='+ Nueva Factura';a.style.display='inline-flex'}
+  if(window.innerWidth<=768&&typeof closeSidebar==='function')try{closeSidebar()}catch(_){}
+}
+window.NM138Navigate=function(page,inner){
+  document.body.classList.add('nm138-fin');
+  if(page==='fin-dashboard'||!page){header('fin-dashboard');return renderPanel()}
+  if(TAB_OF[page]){const tab=TAB_OF[page];try{window.NMBillingTabStateV29?.set?.(tab)}catch(_){}const r=inner('billing');header(page);[80,700].forEach(ms=>setTimeout(()=>{if(currentPage!==page&&currentPage!=='billing')return;const act=document.querySelector('.bill-tabs .bill-tab.active')?.dataset?.btab;if(act!==tab)try{window.renderBillingTab(tab)}catch(_){}try{currentPage=page;document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.id==='nav-'+page))}catch(_){}},ms));return r}
+  if(page==='billing')return inner('billing');
+  try{notify('Este módulo no está disponible para el rol Finanzas.','warning')}catch(_){}
+  header('fin-dashboard');return renderPanel();
+};
+
+/* ---------- Datos: nada clínico, pacientes limitados ---------- */
+const CLINICAL=/^(evaluaciones|dietas|historias_clinicas|citas|seguimiento_paciente|lab_notes|notas_clinicas|consentimientos[a-z_]*|glp1_[a-z_]+|asignaciones_pacientes|doctor_localidades|nm_papelera_clinica)\b/;
+let patientsCache=null;
+async function finPatients(){
+  if(patientsCache)return patientsCache;
+  const r=await nmSupaRequest('rpc/nm_pacientes_finanzas_v138','POST',{});
+  patientsCache=(Array.isArray(r)?r:[]).map(p=>({...p,peso:null,talla:null,imc:null,presion:'',estado:'',edad:'',sexo:''}));
+  setTimeout(()=>{patientsCache=null},60000);
+  return patientsCache;
+}
+function tableOf(path){return String(path||'').replace(/^\/?(rest\/v1\/)?/,'').split(/[?/]/)[0]}
+function intercept(path,method){
+  if(!isFin())return null;
+  const t=tableOf(path),m=String(method||'GET').toUpperCase();
+  if(CLINICAL.test(t))return m==='GET'?Promise.resolve([]):Promise.reject(Object.assign(new Error('El rol Finanzas no tiene acceso a información clínica.'),{status:403}));
+  if(t==='pacientes'){if(m!=='GET')return Promise.reject(Object.assign(new Error('El rol Finanzas no puede modificar pacientes.'),{status:403}));return finPatients()}
+  if(t==='usuarios'&&m==='GET'&&!/email=eq\.|id=eq\./.test(path))return Promise.resolve([]);
+  return null;
+}
+const prevSupa=(typeof supa==='function'?supa:null)||window.supa;
+if(prevSupa){const w=function(path,method){const r=intercept(path,method);return r||prevSupa.apply(this,arguments)};window.supa=w;try{supa=w}catch(_){}}
+const prevAll=(typeof supaFetchAll==='function'?supaFetchAll:null)||window.supaFetchAll;
+if(prevAll){const w=function(path){const r=intercept(path,'GET');return r||prevAll.apply(this,arguments)};window.supaFetchAll=w;try{supaFetchAll=w}catch(_){}}
+try{if(typeof SB!=='undefined'&&SB.getPacientes&&!SB.__nm138){SB.__nm138=true;const g=SB.getPacientes;SB.getPacientes=function(){return isFin()?finPatients():g.apply(this,arguments)}}}catch(_){}
+
+/* ---------- Facturación: sin borrar ni configuración ---------- */
+['deleteInvoice','deleteExpense','deleteCashCloseV71','deleteDebt93','deleteQuote','deleteBillingProduct'].forEach(fn=>{
+  const prev=window[fn];if(typeof prev!=='function')return;
+  const w=function(){if(isFin()){notify('Solo la administración puede eliminar registros financieros.','warning');return false}return prev.apply(this,arguments)};
+  window[fn]=w;
+});
+const prevTab=window.renderBillingTab;
+if(typeof prevTab==='function'){const w=function(tab){if(isFin()&&BLOCKED_TABS.has(tab)){notify('La configuración de Facturación es exclusiva de la administración.','warning');setTimeout(()=>{try{window.renderBillingTab('invoices')}catch(_){}},0);return}return prevTab.apply(this,arguments)};window.renderBillingTab=w;try{renderBillingTab=w}catch(_){}}
+const prevAlerts=window.computeClinicAlerts;
+if(typeof prevAlerts==='function'){const w=function(){const a=prevAlerts.apply(this,arguments)||[];return isFin()?a.filter(x=>/factur|pago|cobr|saldo|deud|venc|caja|gasto/i.test(`${x.title||''} ${x.text||''}`)&&!/evaluaci|cita|dieta|historia/i.test(`${x.title||''} ${x.text||''}`)):a};window.computeClinicAlerts=w;try{computeClinicAlerts=w}catch(_){}}
+const prevTop=window.handleTopAction;
+window.handleTopAction=function(){if(isFin()){try{openInvoiceModal()}catch(_){}return}return prevTop?.apply(this,arguments)};try{handleTopAction=window.handleTopAction}catch(_){}
+
+/* ---------- Panel financiero ---------- */
+const S={preset:'month',chart:null};
+function range(){const t=today(),[y,m]=t.split('-').map(Number);
+  if(S.preset==='prev'){const a=new Date(y,m-2,1),b=new Date(y,m-1,0);return {from:ymd(a),to:ymd(b),label:a.toLocaleDateString('es-DO',{month:'long',year:'numeric'})}}
+  if(S.preset==='year')return {from:`${y}-01-01`,to:t,label:'Año '+y};
+  return {from:`${y}-${pad(m)}-01`,to:t,label:new Date(y,m-1,1).toLocaleDateString('es-DO',{month:'long',year:'numeric'})}}
+const inR=(d,f,t)=>{d=String(d||'').slice(0,10);return !!d&&(!f||d>=f)&&(!t||d<=t)};
+let expenses=[];
+async function loadData(){
+  const api=window.NMBillingClientAPI;
+  await Promise.allSettled([api?.loadBillingFromSupabase?.(true),(async()=>{try{expenses=await api.billingFetch('gastos?select=*&order=fecha.desc')||[]}catch(_){expenses=[]}})()]);
+}
+function compute(){
+  const {from,to}=range(),t=today();const inv=(getBillingData().invoices||[]).filter(x=>!voided(x));
+  let cobrado=0,facturado=0,nFact=0,porCobrar=0,vencidas=0,vencMonto=0;const pays=[],deud=[];const methods={};
+  for(const x of inv){
+    const due=Math.max(0,Number(x.total||0)-Number(x.paid||0));porCobrar+=due;
+    if(due>0){const venc=x.dueDate&&x.dueDate<t;if(venc){vencidas++;vencMonto+=due}deud.push({x,due,venc})}
+    if(inR(x.date,from,to)){facturado+=Number(x.total||0);nFact++}
+    for(const p of (x.paymentHistory||[])){const v=Number(p.received??p.amount??0);if(v<=0)continue;pays.push({x,p,v});if(inR(p.date,from,to)){cobrado+=v;const k=String(p.method||'Otro');methods[k]=(methods[k]||0)+v}}
+  }
+  const gastos=expenses.filter(g=>inR(g.fecha,from,to)).reduce((s,g)=>s+Number(g.monto||0),0);
+  pays.sort((a,b)=>String(b.p.date||'').localeCompare(String(a.p.date||'')));deud.sort((a,b)=>(b.venc-a.venc)||(b.due-a.due));
+  // 6 meses: ingresos vs gastos
+  const [y,m]=t.split('-').map(Number);const months=[];for(let i=5;i>=0;i--){const d=new Date(y,m-1-i,1);months.push({k:`${d.getFullYear()}-${pad(d.getMonth()+1)}`,label:d.toLocaleDateString('es-DO',{month:'short'}).replace('.',''),inc:0,exp:0})}
+  pays.forEach(({p,v})=>{const r=months.find(z=>z.k===String(p.date||'').slice(0,7));if(r)r.inc+=v});
+  expenses.forEach(g=>{const r=months.find(z=>z.k===String(g.fecha||'').slice(0,7));if(r)r.exp+=Number(g.monto||0)});
+  let locs=[];try{locs=(window.NM135IngresosCompute?.(from,to)?.rows||[]).filter(r=>r.income>0).slice(0,5)}catch(_){}
+  return {cobrado,facturado,nFact,porCobrar,vencidas,vencMonto,gastos,resultado:cobrado-gastos,pays:pays.slice(0,8),deud:deud.slice(0,8),months,locs,methods};
+}
+function kpi(l,v,sub,cls){return `<div class="nm138-kpi ${cls||''}"><small>${l}</small><b>${v}</b><span>${sub||''}</span></div>`}
+async function renderPanel(){
+  const c=document.getElementById('page-content');if(!c)return;
+  c.innerHTML='<div class="card"><div class="card-body" style="padding:30px;text-align:center">Cargando información financiera…</div></div>';
+  await loadData();if(currentPage!=='fin-dashboard')return;
+  const d=compute(),r=range(),name=String(DB?.currentUser?.name||'').split(' ')[0];
+  const pre=(k,l)=>`<button type="button" class="chip${S.preset===k?' active':''}" data-nm138p="${k}">${l}</button>`;
+  const totM=Object.values(d.methods).reduce((s,v)=>s+v,0);
+  c.innerHTML=`<div class="nm138">
+   <section class="nm138-hero"><div><span>FINANZAS · ${E(r.label.toUpperCase())}</span><h2>Hola${name?', '+E(name):''}</h2><p>Resumen de ingresos, cobros y gastos de la clínica.</p></div>
+     <div class="nm138-presets">${pre('month','Este mes')}${pre('prev','Mes anterior')}${pre('year','Este año')}</div></section>
+   <section class="nm138-kpis">
+     ${kpi('Cobrado',money(d.cobrado),'pagos recibidos en el período','good')}
+     ${kpi('Facturado',money(d.facturado),d.nFact+' factura(s) emitidas')}
+     ${kpi('Gastos',money(d.gastos),'egresos registrados','warn')}
+     ${kpi('Resultado',money(d.resultado),'cobrado − gastos',d.resultado>=0?'good':'bad')}
+     ${kpi('Por cobrar',money(d.porCobrar),'saldo pendiente total')}
+     ${kpi('Vencido',money(d.vencMonto),d.vencidas+' factura(s) vencidas',d.vencidas?'bad':'')}
+   </section>
+   <section class="nm138-actions">
+     <button class="btn btn-olive" onclick="openInvoiceModal()">+ Nueva factura</button>
+     <button class="btn btn-outline" onclick="navigate('fin-cxc')">Registrar cobro</button>
+     <button class="btn btn-outline" onclick="navigate('fin-gastos');setTimeout(()=>{try{openExpenseModal()}catch(_){}},900)">+ Registrar gasto</button>
+     <button class="btn btn-outline" onclick="navigate('fin-caja')">Cierre de caja</button>
+     <button class="btn btn-outline" onclick="navigate('fin-reportes')">Reportes</button>
+   </section>
+   <section class="nm138-grid">
+     <article class="card nm138-chart"><div class="card-header"><div><div class="card-title">Ingresos vs. gastos</div><div class="card-subtitle">Últimos 6 meses</div></div></div><div class="card-body"><canvas id="nm138-chart" height="210" aria-label="Ingresos y gastos de los últimos 6 meses"></canvas></div></article>
+     <article class="card"><div class="card-header"><div><div class="card-title">Cobros por método</div><div class="card-subtitle">${E(r.label)}</div></div></div><div class="card-body">${totM?Object.entries(d.methods).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="nm138-bar"><span>${E(k)}</span><div><i style="width:${(v/totM*100).toFixed(1)}%"></i></div><b>${money(v)}</b></div>`).join(''):'<div class="empty-state">Sin cobros en el período</div>'}
+       ${d.locs.length?`<div class="nm138-sub">Por localidad</div>${d.locs.map(l=>`<div class="nm138-bar"><span>${E(l.name)}</span><div><i style="width:${Math.max(3,l.share).toFixed(1)}%"></i></div><b>${money(l.income)}</b></div>`).join('')}`:''}</div></article>
+     <article class="card"><div class="card-header"><div><div class="card-title">Cuentas por cobrar</div><div class="card-subtitle">Vencidas primero</div></div><button class="btn btn-ghost btn-sm" onclick="navigate('fin-cxc')">Ver todas</button></div><div class="card-body nm138-list">${d.deud.length?d.deud.map(({x,due,venc})=>`<div class="nm138-row"><div><b>${E(x.patient||'—')}</b><small>${E(x.number||'')} · ${venc?'<em>vencida '+fdate(x.dueDate)+'</em>':'emitida '+fdate(x.date)}</small></div><strong>${money(due)}</strong><button class="btn btn-outline btn-sm" onclick="registerInvoicePayment('${E(x.id)}')">Cobrar</button></div>`).join(''):'<div class="empty-state">No hay saldos pendientes</div>'}</div></article>
+     <article class="card"><div class="card-header"><div><div class="card-title">Últimos cobros</div></div></div><div class="card-body nm138-list">${d.pays.length?d.pays.map(({x,p,v})=>`<div class="nm138-row"><div><b>${E(x.patient||'—')}</b><small>${fdate(p.date)} · ${E(p.method||'')} · ${E(x.number||'')}</small></div><strong class="pos">${money(v)}</strong></div>`).join(''):'<div class="empty-state">Aún no hay cobros</div>'}</div></article>
+   </section></div>`;
+  c.querySelectorAll('[data-nm138p]').forEach(b=>b.onclick=()=>{S.preset=b.dataset.nm138p;renderPanel()});
+  try{if(window.Chart){S.chart?.destroy?.();S.chart=new Chart(document.getElementById('nm138-chart'),{type:'bar',data:{labels:d.months.map(z=>z.label),datasets:[{label:'Ingresos',data:d.months.map(z=>Math.round(z.inc)),backgroundColor:'#3F5A00',borderRadius:6},{label:'Gastos',data:d.months.map(z=>Math.round(z.exp)),backgroundColor:'#C47A1A',borderRadius:6}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'}},scales:{y:{beginAtZero:true,ticks:{callback:v=>'RD$ '+Number(v).toLocaleString('es-DO')}},x:{grid:{display:false}}}}});try{chartInstances['nm138']=S.chart}catch(_){}}}catch(e){console.warn('[Finanzas] gráfica',e)}
+}
+window.NM138RenderPanel=renderPanel;
+
+/* ---------- Equipo (admin): ver y activar/desactivar el acceso de Finanzas ---------- */
+const prevTeam=window.renderTeamSettings98;
+if(typeof prevTeam==='function'){
+  const w=async function(){
+    const r=await prevTeam.apply(this,arguments);
+    if(String(DB?.currentRole||'').toLowerCase()!=='admin')return r;
+    const root=document.getElementById('nm98-team-root');if(!root)return r;
+    root.querySelector('#nm138-fin-card')?.remove();
+    let users=[];try{users=(await supa('usuarios?select=id,email,rol,nombre,activo&rol=eq.finanzas&order=nombre.asc','GET'))||[]}catch(_){}
+    root.insertAdjacentHTML('beforeend',`<div class="card" id="nm138-fin-card" style="margin-top:16px"><div class="card-header"><div><div class="card-title">Acceso de Finanzas</div><div class="card-subtitle">Facturación, cobros, gastos, cierres y reportes. Sin acceso a información clínica.</div></div></div><div class="card-body">${users.length?users.map(u=>`<div class="nm138-row"><div><b>${E(u.nombre||u.email)}</b><small>${E(u.email)} · Finanzas</small></div><span class="badge ${u.activo===false?'badge-danger':'badge-olive'}">${u.activo===false?'Desactivado':'Activo'}</span><button class="btn btn-outline btn-sm" data-nm138-u="${E(u.id)}" data-on="${u.activo===false?'1':'0'}">${u.activo===false?'Activar':'Desactivar'}</button></div>`).join(''):'<div class="empty-state">Aún no hay una cuenta de Finanzas. Créala en Supabase y ejecuta sql/13_rol_finanzas_v138.sql.</div>'}</div></div>`);
+    root.querySelectorAll('[data-nm138-u]').forEach(b=>b.onclick=async()=>{const on=b.dataset.on==='1';if(!on&&!confirm('¿Desactivar este acceso? La persona no podrá entrar hasta que lo vuelvas a activar.'))return;
+      try{await supa(`usuarios?id=eq.${encodeURIComponent(b.dataset.nm138U)}`,'PATCH',{activo:on});notify(on?'Acceso activado.':'Acceso desactivado.','success');w()}catch(e){notify('No se pudo cambiar: '+(e?.message||e),'danger')}});
+    return r;
+  };
+  window.renderTeamSettings98=w;try{renderTeamSettings98=w}catch(_){}
+}
+window.NMV138Finanzas=true;
+})();
+}catch(nmModuleError){console.error('[NutriMachata] El módulo 75-nm-v138-rol-finanzas.js no pudo iniciar:',nmModuleError);}
 
