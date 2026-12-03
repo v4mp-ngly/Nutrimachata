@@ -16345,7 +16345,8 @@ window.NM138Navigate=function(page,inner){
   if(page==='fin-dashboard'||!page){header('fin-dashboard');return renderPanel()}
   if(TAB_OF[page]){const tab=TAB_OF[page];try{window.NMBillingTabStateV29?.set?.(tab)}catch(_){}const r=inner('billing');header(page);[80,700].forEach(ms=>setTimeout(()=>{if(currentPage!==page&&currentPage!=='billing')return;const act=document.querySelector('.bill-tabs .bill-tab.active')?.dataset?.btab;if(act!==tab)try{window.renderBillingTab(tab)}catch(_){}try{currentPage=page;document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.id==='nav-'+page))}catch(_){}},ms));return r}
   if(page==='billing')return inner('billing');
-  try{notify('Este módulo no está disponible para el rol Finanzas.','warning')}catch(_){}
+  // Páginas de inicio que la app abre sola al entrar o recargar: van al panel sin aviso.
+  if(!['dashboard','patient-home','portal'].includes(String(page)))try{notify('Este módulo no está disponible para el rol Finanzas.','warning')}catch(_){}
   header('fin-dashboard');return renderPanel();
 };
 
