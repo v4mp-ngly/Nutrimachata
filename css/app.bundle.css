@@ -2552,3 +2552,51 @@ body.nm135-bill .nm135-sact{display:flex;gap:6px;justify-content:flex-end;margin
 #nm137-dlg .is-invalid{border-color:#C44A2A;box-shadow:0 0 0 3px rgba(196,74,42,.15)}
 @media (max-width:520px){.nm137-loss{grid-template-columns:repeat(2,1fr)}}
 
+
+/* ===== SOURCE: css/55-nm-v138-finanzas.css ===== */
+/* NutriMachata v138 · Panel del rol Finanzas — paleta Bento Verde */
+.nm138{display:grid;gap:18px}
+.nm138-hero{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;padding:24px 26px;border-radius:22px;color:#fff;background:linear-gradient(135deg,#093b08 0%,#174f0b 55%,#3F5A00 100%);box-shadow:0 14px 34px rgba(9,59,8,.18);animation:nm138in .4s ease both}
+.nm138-hero span{font-size:11px;letter-spacing:1.6px;font-weight:700;color:#b8dc7a}
+.nm138-hero h2{margin:6px 0 4px;font-size:26px;color:#fff}
+.nm138-hero p{margin:0;opacity:.85;font-size:13.5px}
+.nm138-presets{display:flex;gap:6px;flex-wrap:wrap}
+.nm138-presets .chip{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:7px 14px;font-size:12.5px;cursor:pointer}
+.nm138-presets .chip.active{background:#fff;color:#174f0b;font-weight:700}
+.nm138-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.nm138-kpi{background:#fff;border:1px solid #d4e8b0;border-radius:18px;padding:15px 16px;display:grid;gap:3px;animation:nm138in .4s ease both}
+.nm138-kpi:nth-child(2){animation-delay:.04s}.nm138-kpi:nth-child(3){animation-delay:.08s}.nm138-kpi:nth-child(4){animation-delay:.12s}.nm138-kpi:nth-child(5){animation-delay:.16s}.nm138-kpi:nth-child(6){animation-delay:.2s}
+.nm138-kpi small{font-size:10.5px;letter-spacing:1.2px;font-weight:700;color:#5f6f52;text-transform:uppercase}
+.nm138-kpi b{font-size:clamp(14px,1.15vw,19px);color:#174f0b;font-family:'DM Mono',monospace;white-space:nowrap;letter-spacing:-.3px}
+.nm138-kpi span{font-size:11.5px;color:#7a8a6c}
+.nm138-kpi.good{border-top:4px solid #5b8f16}.nm138-kpi.warn{border-top:4px solid #C47A1A}.nm138-kpi.bad{border-top:4px solid #C44A2A}
+.nm138-kpi.bad b{color:#C44A2A}
+.nm138-actions{display:flex;gap:8px;flex-wrap:wrap}
+.nm138-grid{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+.nm138-chart .card-body{height:260px}
+.nm138-bar{display:grid;grid-template-columns:110px 1fr auto;gap:10px;align-items:center;margin:8px 0;font-size:12.5px}
+.nm138-bar span{color:#3b4a35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nm138-bar div{height:9px;background:#edf7df;border-radius:9px;overflow:hidden}
+.nm138-bar i{display:block;height:100%;background:linear-gradient(90deg,#5b8f16,#3F5A00);border-radius:9px;animation:nm138grow .7s ease both}
+.nm138-bar b{font-family:'DM Mono',monospace;font-size:12px;color:#174f0b}
+.nm138-sub{margin:16px 0 4px;font-size:11px;letter-spacing:1.2px;font-weight:700;color:#5f6f52;text-transform:uppercase}
+.nm138-list{display:grid;gap:2px;padding-top:6px}
+.nm138-row{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid #edf7df}
+.nm138-row:last-child{border-bottom:0}
+.nm138-row b{display:block;font-size:13px;color:#1f2a1c}
+.nm138-row small{font-size:11.5px;color:#7a8a6c}
+.nm138-row em{font-style:normal;color:#C44A2A;font-weight:600}
+.nm138-row strong{font-family:'DM Mono',monospace;font-size:13px;color:#174f0b}
+.nm138-row strong.pos{color:#2c6612}
+/* Finanzas: sin borrar ni configuración dentro de Facturación */
+body.nm138-fin .bill-tabs [data-btab="templates"],body.nm138-fin .bill-tabs [data-btab="numbering"],
+body.nm138-fin [onclick*="deleteInvoice"],body.nm138-fin [onclick*="deleteExpense"],body.nm138-fin [onclick*="deleteCashCloseV71"],
+body.nm138-fin [onclick*="deleteDebt93"],body.nm138-fin [onclick*="deleteQuote"],body.nm138-fin [onclick*="deleteBillingProduct"],
+body.nm138-fin [aria-label="Eliminar"]{display:none!important}
+@keyframes nm138in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes nm138grow{from{width:0}}
+@media (prefers-reduced-motion:reduce){.nm138-hero,.nm138-kpi,.nm138-bar i{animation:none}}
+@media (max-width:1200px){.nm138-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:900px){.nm138-grid{grid-template-columns:1fr}}
+@media (max-width:560px){.nm138-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.nm138-row{grid-template-columns:1fr auto}.nm138-row .btn{grid-column:1/-1}}
+
